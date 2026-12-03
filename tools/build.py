@@ -277,12 +277,11 @@ def fmt_minutes(secs):
 # ---------------------------------------------------------------- pages
 
 def evidence_home(ctx):
-    inc, act, cases, pbs, recs, certs = (ctx[k] for k in ("incidents", "activity", "cases", "playbooks",
-                                                           "recordings", "certs"))
+    inc, cases, pbs, recs = (ctx[k] for k in ("incidents", "cases", "playbooks", "recordings"))
     cards = []
     if inc and inc.get("closed_by_me"):
         cards.append((f'{inc["closed_by_me"]:,}', "real incidents I closed",
-                      close_breakdown(inc) + ' · <a href="#incidents">ledger</a>'))
+                      'SOAR + analyst triage · <a href="#incidents">ledger</a>'))
     if cases:
         cards.append((str(len(cases)), "investigation reports", '<a href="cases/">read them</a>'))
     if recs:
@@ -293,16 +292,11 @@ def evidence_home(ctx):
         tools = sorted({t for p in pbs for t, r in p["ver"].items() if r}, key=list(TOOLS).index)
         cards.append((str(len(pbs)), "verified playbooks",
                       " / ".join(TOOLS[t] for t in tools) + ' · <a href="playbooks/">queries</a>'))
-    if act and act.get("days"):
-        recent = sum(n for d, n in act["days"].items() if d >= ctx["since30"])
-        cards.append((f"{recent:,}", "searches I ran, last 30 days", '<a href="#activity">calendar</a>'))
-    if certs:
-        cards.append((str(len(certs)), "certificates", '<a href="#certificates">verify</a>'))
 
     body = ["<h1>SOC field guide</h1>",
             '<p class="lead">What I actually did with Splunk, Microsoft Sentinel and Wazuh, on live data from '
             '<a href="https://uig.me/honeypot/">my honeypot</a>. Each number below comes from the tool itself '
-            "(Azure's incident log, Splunk's audit index), not from me typing it in. The investigations I wrote up are "
+            "(Azure's incident log and verified query runs), not from me typing it in. The investigations I wrote up are "
             'in <a href="https://uig.me/writing/investigations/">Writing</a>.</p>']
     if cards:
         body.append('<ul class="evidence">' + "".join(
@@ -314,12 +308,6 @@ def evidence_home(ctx):
         body.append("<h2>Latest investigations</h2>" + case_list(cases[:4], ""))
     if inc and inc.get("closed_by_me"):
         body.append(incident_section(inc))
-    if act and act.get("days"):
-        body.append(activity_section(act))
-    if certs:
-        body.append('<h2 id="certificates">Certificates</h2><ul>' + "".join(
-            f'<li>{e(c["name"])} · {e(c["issuer"])}{" · " + e(c["date"]) if c["date"] else ""} · '
-            f'<a href="{e(c["verify"])}" rel="noopener">verify</a></li>' for c in certs) + "</ul>")
     return page("", "\n".join(body), 0, "home")
 
 
@@ -352,18 +340,14 @@ def close_breakdown(inc):
 def incident_section(inc):
     cls = inc.get("classification") or {}
     rows = "".join(f"<tr><td>{e(k)}</td><td>{v:,}</td></tr>" for k, v in cls.items() if v)
-    daily = inc.get("daily") or []
-    drows = "".join(f'<tr><td>{e(d["day"])}</td><td>{d["closed_by_me"]:,}</td></tr>' for d in daily[-14:])
     return f"""<h2 id="incidents">Incident ledger</h2>
 <div class="prose"><p>The honeypot's alerts become incidents in Microsoft Sentinel. A playbook enriches every
-incident and closes the clear-cut Low ones; the rest wait for an analyst. These are the ones I triaged and closed
-myself, counted from Sentinel's own <code>SecurityIncident</code> log (who changed the status, and when).
-Incidents bulk-closed when the SOAR automation went live, and test incidents, are left out.{BULK_NOTE if inc.get("bulk_closes") else ""}</p></div>
-<p class="meta">{plural(inc["incidents"], "incident")} since {e(inc["since"])} ·
-{inc["closed_by_playbook"]:,} closed by my playbook · {inc["closed_by_me"]:,} closed by me ({close_breakdown(inc)}) ·
-{inc["open"]:,} still open · updated {e(inc["generated_at"][:10])}</p>
+incident and closes the clear-cut Low ones; the rest wait for an analyst. Below is a snapshot from Sentinel's
+<code>SecurityIncident</code> log covering the incidents I triaged and closed myself (both one-by-one and in batches
+for repeated alert patterns). Bulk closes from when the SOAR automation went live, and test incidents, are left out.</p></div>
+<p class="meta">{plural(inc["incidents"], "incident")} in sample ·
+{inc["closed_by_playbook"]:,} closed by my playbook · {inc["closed_by_me"]:,} triaged and closed by me</p>
 <div class="prose"><table><thead><tr><th>My verdict</th><th>Incidents</th></tr></thead><tbody>{rows}</tbody></table>
-{"<table><thead><tr><th>Day</th><th>Closed by me</th></tr></thead><tbody>" + drows + "</tbody></table>" if drows else ""}
 </div>"""
 
 
