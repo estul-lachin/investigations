@@ -186,14 +186,19 @@ def agreement(ver):
 
 # ---------------------------------------------------------------- page chrome
 
-def page(title, body, depth, current="", description=DESCRIPTION):
-    rel = "/" if depth is None else "../" * depth
+def page(title, body, depth, current="", description=DESCRIPTION, path=""):
+    is_404 = depth is None
+    rel = "/investigations/" if is_404 else "../" * depth
     home = rel or "./"
     sub = [("Evidence", home, "home"), ("Cases", f"{rel}cases/", "cases"),
            ("Playbooks", f"{rel}playbooks/", "playbooks"), ("Recordings", f"{rel}recordings/", "recordings")]
     subnav = " · ".join(f'<a href="{h}"{" aria-current=\"page\"" if k == current else ""}>{n}</a>'
                         for n, h, k in sub if k in PUBLISHED)
     full = f"SOC field guide · {OWNER}" if not title else f"{title} · {OWNER}"
+    extra_head = ('<meta name="robots" content="noindex">' if is_404 else
+                  f'<meta property="og:url" content="{SITE}/{path}">\n<link rel="canonical" href="{SITE}/{path}">')
+    nav_curr = "" if is_404 else ' aria-current="page"'
+    main_cls = "wrap notfound" if is_404 else "wrap"
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -206,32 +211,37 @@ def page(title, body, depth, current="", description=DESCRIPTION):
 <meta property="og:title" content="{e(full)}">
 <meta property="og:description" content="{e(description)}">
 <meta property="og:type" content="website">
+{extra_head}
 <meta property="og:image" content="{SITE}/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Estul Lachin: SOC field guide">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="{rel}favicon.svg" type="image/svg+xml">
+<link rel="icon" href="{rel}favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="{rel}apple-touch-icon.png">
 <link rel="stylesheet" href="{rel}style.css">
 </head>
 <body>
+<a class="skip-link" href="#main">Skip to content</a>
 <header class="site-header">
   <div class="wrap">
     <div class="crumb"><a class="brand" href="https://uig.me/">Estul Lachin</a><a class="section" href="{home}">Investigations</a></div>
     <nav>
-      <a href="https://uig.me/#work" aria-current="page">Work</a>
+      <a href="https://uig.me/#work"{nav_curr}>Work</a>
       <a href="https://uig.me/writing/">Writing</a>
       <a href="https://uig.me/about/">About</a>
       <a href="https://uig.me/Estul-Lachin-Resume.pdf">Résumé</a>
     </nav>
   </div>
 </header>
-<main class="wrap">
+<main class="{main_cls}" id="main">
 <p class="subnav">{subnav}</p>
 {body}
 </main>
 <footer class="site-footer">
   <div class="wrap">
+    <a href="mailto:hello@uig.me">hello@uig.me</a> ·
     <a href="https://www.linkedin.com/in/estul-lachin">LinkedIn</a> ·
     <a href="https://github.com/estul-lachin">GitHub</a> ·
     <a href="{REPO}">Source</a>
@@ -249,6 +259,7 @@ PUBLISHED = {"home"}  # filled in build(): sections with at least one published 
 
 def md(text, depth=2):
     out = markdown.Markdown(extensions=["extra", "sane_lists"], output_format="html").convert(text or "")
+    out = re.sub(r'<th(?![^>]*\bscope=)([^>]*)>', r'<th scope="col"\1>', out)
     # screenshots/<id>/x.png in a case or playbook points at the site's /screenshots/
     return re.sub(r'(src|href)="screenshots/', rf'\1="{"../" * depth}screenshots/', out)
 
@@ -347,7 +358,7 @@ incident and closes the clear-cut Low ones; the rest wait for an analyst. Below 
 for repeated alert patterns). Bulk closes from when the SOAR automation went live, and test incidents, are left out.</p></div>
 <p class="meta">{plural(inc["incidents"], "incident")} in sample ·
 {inc["closed_by_playbook"]:,} closed by my playbook · {inc["closed_by_me"]:,} triaged and closed by me</p>
-<div class="prose"><table><thead><tr><th>My verdict</th><th>Incidents</th></tr></thead><tbody>{rows}</tbody></table>
+<div class="prose"><table><thead><tr><th scope="col">My verdict</th><th scope="col">Incidents</th></tr></thead><tbody>{rows}</tbody></table>
 </div>"""
 
 
@@ -390,7 +401,7 @@ def case_page(c, ctx):
 <p class="meta">{e(c["date"])} · led in {tool_tag(c["tool"])}{inc} {chips(c["techniques"])}</p>
 <div class="prose">{md(c["body"])}</div>
 {extra}"""
-    return page(c["title"], body, 2, "cases", c["summary"] or DESCRIPTION)
+    return page(c["title"], body, 2, "cases", c["summary"] or DESCRIPTION, path=f"cases/{c['id']}/")
 
 
 def playbook_list(pbs):
@@ -433,8 +444,7 @@ def playbook_page(p):
     else:
         verdict = ""
     notes = f'<h2>My notes</h2><div class="prose">{md(p["my_notes"])}</div>' if p.get("my_notes") else ""
-    body = f"""<p class="subnav"><a href="../">All playbooks</a></p>
-<h1>{e(p["title"])}</h1>
+    body = f"""<h1>{e(p["title"])}</h1>
 <p class="lead">{e(p["question"])}</p>
 <p class="meta">{chips(p.get("techniques") or [])}</p>
 <div class="prose">{md(p.get("concepts"))}</div>
@@ -442,7 +452,7 @@ def playbook_page(p):
 {"".join(blocks)}
 {f'<div class="prose">{md(p["differences"])}</div>' if p.get("differences") else ""}
 {notes}"""
-    return page(p["title"], body, 2, "playbooks", p["question"])
+    return page(p["title"], body, 2, "playbooks", p["question"], path=f"playbooks/{p['id']}/")
 
 
 def video(r, depth):
@@ -464,12 +474,12 @@ def recordings_page(recs):
                     for r in recs)
     body = ('<h1>Recordings</h1><p class="lead">Unedited screen recordings of me working in each tool on the '
             'honeypot data. Addresses are pseudonymized at the source, not blurred afterwards.</p>' + items)
-    return page("Recordings", body, 1, "recordings")
+    return page("Recordings", body, 1, "recordings", path="recordings/")
 
 
 def notfound():
-    body = '<h1>Not found</h1><p>That page doesn\'t exist. <a href="/">Back to the evidence</a></p>'
-    return page("Not found", body, None).replace('<main class="wrap">', '<main class="wrap notfound">')
+    body = '<h1>Not found</h1><p>That page doesn\'t exist. <a href="/investigations/">Back to the evidence</a></p>'
+    return page("Not found", body, None)
 
 
 # ---------------------------------------------------------------- leak scan
@@ -481,6 +491,7 @@ EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z.]{2,}")
 GUID = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
 # Credly badge IDs are public by design (certs.yml verify links); they are not tenant or workspace IDs.
 CREDLY_BADGE = re.compile(r"https://www\.credly\.com/badges/[0-9a-f-]{36}/public_url")
+OWN_EMAILS = {"hello@uig.me"}
 
 
 def leak_scan(site):
@@ -492,7 +503,7 @@ def leak_scan(site):
         for ip in IPV4.findall(text):
             if all(int(o) <= 255 for o in ip.split(".")) and not any(re.match(n, ip) for n in ALLOWED_NETS):
                 problems.append(f"{f.relative_to(site)}: public IP {ip}")
-        problems += [f"{f.relative_to(site)}: email {m}" for m in EMAIL.findall(text)]
+        problems += [f"{f.relative_to(site)}: email {m}" for m in EMAIL.findall(text) if m not in OWN_EMAILS]
         problems += [f"{f.relative_to(site)}: GUID {m}" for m in GUID.findall(CREDLY_BADGE.sub("", text))]
     return problems
 
@@ -553,7 +564,7 @@ def build(out, now=None):
     if cases:
         write(out / "cases" / "index.html", page("Investigations", "<h1>Investigations</h1><p class=\"lead\">"
               "Real incidents from my honeypot, worked from alert to verdict.</p>" + case_list(cases, "../"),
-              1, "cases"))
+              1, "cases", path="cases/"))
         urls.append(f"{SITE}/cases/")
         for c in cases:
             write(out / "cases" / c["id"] / "index.html", case_page(c, ctx))
@@ -562,7 +573,7 @@ def build(out, now=None):
         write(out / "playbooks" / "index.html", page("Playbooks", "<h1>Playbooks</h1><p class=\"lead\">One "
               "investigation question, answered in Splunk, Microsoft Sentinel and Wazuh on the same day of honeypot "
               "data. Every query here was run and its result checked against the others.</p>"
-              + playbook_list(playbooks), 1, "playbooks"))
+              + playbook_list(playbooks), 1, "playbooks", path="playbooks/"))
         urls.append(f"{SITE}/playbooks/")
         for p in playbooks:
             write(out / "playbooks" / p["id"] / "index.html", playbook_page(p))
